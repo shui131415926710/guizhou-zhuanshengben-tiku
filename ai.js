@@ -710,51 +710,89 @@
       messages: buildMessages(state.q, text, !!c.vision)
     };
 
-    fetch(url, {
-      method:'POST',
-      headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + c.key },
-      body: JSON.stringify(payload),
-      signal: state.ctrl ? state.ctrl.signal : undefined
-    }).then(function(res){
-      if(!res.ok){
-        return res.text().then(function(t){
-          throw new Error('HTTP ' + res.status + ' ' + t.slice(0, 180));
-        });
-      }
-      var reader = res.body.getReader();
-      var dec = new TextDecoder();
-      var buf = '';
-      function pump(){
-        return reader.read().then(function(r){
-          if(r.done){ resetBtn(); settle(acc, ''); return; }
-          buf += dec.decode(r.value, {stream:true});
-          var lines = buf.split('\n');
-          buf = lines.pop();
-          lines.forEach(function(line){
-            line = line.trim();
-            if(!line.indexOf('data:')) line = line.slice(5).trim();
-            else return;
-            if(!line || line === '[DONE]') return;
-            try{
-              var j = JSON.parse(line);
-              var d = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
-              if(d){ acc += d; live.innerHTML = fmt(acc); body.scrollTop = body.scrollHeight; }
-            }catch(e){}
+    var tries = 0, MAX_TRY = 3, waitTimer = null, aborted = false;
+
+    function go(){
+      fetch(url, {
+        method:'POST',
+        headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + c.key },
+        body: JSON.stringify(payload),
+        signal: state.ctrl ? state.ctrl.signal : undefined
+      }).then(function(res){
+        if(res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504){
+          var ra = parseInt(res.headers.get('Retry-After') || '0', 10);
+          return res.text().then(function(t){
+            return Promise.reject({ throttled:true, status:res.status, body:t, after:ra });
           });
-          return pump();
-        });
-      }
-      return pump();
-    }).catch(function(err){
-      resetBtn();
-      if(err && (err.name === 'AbortError' || String(err).indexOf('AbortError') >= 0)){
-        settle(acc, acc ? '⏹ 已停止生成' : '⏹ 已停止');
-        return;
-      }
-      live.className = 'aiq-msg';
-      live.innerHTML = '<span class="aiq-err">请求失败：' + escHtml(err.message || String(err)) +
-        '<br>检查 Base URL / Key / 模型名是否正确，或该服务是否支持浏览器直连（部分服务需要 CORS 白名单）。</span>';
-    });
+        }
+        if(!res.ok){
+          return res.text().then(function(t){
+            throw new Error('HTTP ' + res.status + ' ' + t.slice(0, 180));
+          });
+        }
+        var reader = res.body.getReader();
+        var dec = new TextDecoder();
+        var buf = '';
+        function pump(){
+          return reader.read().then(function(r){
+            if(r.done){ resetBtn(); settle(acc, ''); return; }
+            buf += dec.decode(r.value, {stream:true});
+            var lines = buf.split('\n');
+            buf = lines.pop();
+            lines.forEach(function(line){
+              line = line.trim();
+              if(!line.indexOf('data:')) line = line.slice(5).trim();
+              else return;
+              if(!line || line === '[DONE]') return;
+              try{
+                var j = JSON.parse(line);
+                var d = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
+                if(d){ acc += d; live.innerHTML = fmt(acc); body.scrollTop = body.scrollHeight; }
+              }catch(e){}
+            });
+            return pump();
+          });
+        }
+        return pump();
+      }).catch(function(err){
+        if(err && (err.name === 'AbortError' || String(err).indexOf('AbortError') >= 0)){
+          aborted = true; clearTimeout(waitTimer); resetBtn();
+          settle(acc, acc ? '⏹ 已停止生成' : '⏹ 已停止');
+          return;
+        }
+        if(err && err.throttled && tries < MAX_TRY){
+          tries++;
+          var wait = err.after > 0 ? err.after : [4, 10, 25][tries - 1];
+          var left = wait;
+          var tick = setInterval(function(){
+            left--;
+            live.innerHTML = '<span style="color:#8a97a4">上游限流（HTTP ' + err.status + '），' +
+              left + ' 秒后自动重试（第 ' + tries + '/' + MAX_TRY + ' 次）…</span>';
+            if(left <= 0) clearInterval(tick);
+          }, 1000);
+          waitTimer = setTimeout(function(){
+            clearInterval(tick);
+            if(aborted) return;
+            live.innerHTML = '<span style="color:#8a97a4">正在读题并思考…（第 ' + (tries + 1) + ' 次尝试）</span>';
+            go();
+          }, wait * 1000);
+          live.innerHTML = '<span style="color:#8a97a4">上游限流（HTTP ' + err.status + '），' +
+            left + ' 秒后自动重试（第 ' + tries + '/' + MAX_TRY + ' 次）…</span>';
+          return;
+        }
+        resetBtn();
+        live.className = 'aiq-msg';
+        if(err && err.throttled){
+          live.innerHTML = '<span class="aiq-err">请求失败：HTTP ' + err.status + '（上游服务连接数已满，已自动重试 ' +
+            MAX_TRY + ' 次仍未成功）<br>' +
+            '这是服务商限流，不是你的 Key 或模型名写错。可稍后再试、换一个「服务商」（如 DeepSeek 直连），或关闭多余的浏览器标签页减少并发。</span>';
+          return;
+        }
+        live.innerHTML = '<span class="aiq-err">请求失败：' + escHtml(err.message || String(err)) +
+          '<br>检查 Base URL / Key / 模型名是否正确，或该服务是否支持浏览器直连（部分服务需要 CORS 白名单）。</span>';
+      });
+    }
+    go();
 
     function resetBtn(){
       state.busy = false;
