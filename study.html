@@ -6,6 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
 <title>贵州专升本 · 刷题工作台（草稿纸 / 文章标注）</title>
+<link rel="icon" href="assets/avatar.png">
 <link rel="stylesheet" href="assets/katex/katex.min.css?v=20261126">
 <link rel="preload" href="assets/katex/katex.min.js?v=20261126" as="script">
 <link rel="preload" href="assets/katex/contrib/auto-render.min.js?v=20261126" as="script">
@@ -339,6 +340,18 @@
     get(k, d){ try{ const v=localStorage.getItem('sb:'+k); return v?JSON.parse(v):d; }catch(e){ return d; } },
     set(k, v){ try{ localStorage.setItem('sb:'+k, JSON.stringify(v)); }catch(e){} }
   };
+
+  /* 本地存储可用性自检：被浏览器拦截时明确提示，避免“点了没反应”的困惑 */
+  (function(){
+    try{
+      localStorage.setItem('sb:__probe','1');
+      localStorage.removeItem('sb:__probe');
+    }catch(e){
+      setTimeout(function(){
+        toast('浏览器禁用了本站的本地存储：选项仍可选中，但刷新后会丢失。请在 Edge「设置 → 隐私、搜索和服务 → Cookie 与站点数据」中允许本站保存数据。', 7000);
+      }, 900);
+    }
+  })();
 
   /* ---------- 手写板内核（单页大画布，抓手移动平移） ---------- */
   function Board(canvas, opt){
@@ -843,16 +856,33 @@
     return raw;
   }
 
-  function getPick(no){ return LS.get('pick:' + (currentId||'') + ':' + no, null); }
+  /* 内存兜底缓存：即使浏览器禁用了本站的 localStorage，选项/作答也能即时生效（仅本次会话有效） */
+  const MEM = { pick: {}, ans: {} };
+
+  function getPick(no){
+    const k = (currentId||'') + ':' + no;
+    if(k in MEM.pick) return MEM.pick[k];
+    const v = LS.get('pick:' + k, null);
+    if(v != null) MEM.pick[k] = v;
+    return v;
+  }
   // 主观题作答：与题库浏览页同键（原始字符串）
-  function getAns(no){ try{ return localStorage.getItem('sb:ans:' + (currentId||'') + ':' + no) || ''; }catch(e){ return ''; } }
+  function getAns(no){
+    const k = (currentId||'') + ':' + no;
+    if(k in MEM.ans) return MEM.ans[k];
+    try{ return localStorage.getItem('sb:ans:' + k) || ''; }catch(e){ return ''; }
+  }
   function setAns(no, v){
+    MEM.ans[(currentId||'') + ':' + no] = v || '';
     try{
       const k = 'sb:ans:' + (currentId||'') + ':' + no;
       if(v && v.trim()) localStorage.setItem(k, v); else localStorage.removeItem(k);
     }catch(e){}
   }
-  function setPick(no, k){ LS.set('pick:' + (currentId||'') + ':' + no, k); }
+  function setPick(no, k){
+    MEM.pick[(currentId||'') + ':' + no] = k;
+    LS.set('pick:' + (currentId||'') + ':' + no, k);
+  }
 
   /* ---------- 整套卷子计时 ---------- */
   var tTimer = null, tState = null;
