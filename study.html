@@ -188,6 +188,15 @@
   .q.locked .opt{cursor:default}
   .q.locked .ansbox{background:#f4f6f8;color:var(--ink-2)}
   .mock-tag{display:inline-block;font-size:11px;color:#0d7a71;background:var(--accent-soft);padding:2px 9px;border-radius:20px;font-weight:600;margin-left:6px}
+  /* 选中态强化：无论是否展开答案，都能一眼看出“已选” */
+  .opt.sel{border-color:#3b62a8;border-left:4px solid #3b62a8;background:#e9f1ff;box-shadow:0 0 0 1px rgba(59,98,168,.35)}
+  .opt.sel .k{background:#3b62a8;border-color:#3b62a8;color:#fff}
+  .ans-open .opt.sel{background:#e9f1ff;border-color:#3b62a8;border-left:4px solid #3b62a8}
+  .ans-open .opt.sel.wrong{background:#e9f1ff;border-color:#3b62a8;border-left:4px solid #3b62a8}
+  .ans-open .opt.sel .k{background:#3b62a8;border-color:#3b62a8;color:#fff}
+  .ropt.sel{background:#e9f1ff;border-color:#3b62a8;color:#1f3f74;font-weight:600}
+  .toast{position:fixed;left:50%;bottom:36px;transform:translateX(-50%);background:rgba(20,32,48,.93);color:#fff;padding:9px 16px;border-radius:24px;font-size:13px;line-height:1.5;z-index:9999;opacity:0;transition:opacity .18s;pointer-events:none;max-width:min(76vw,520px);text-align:center}
+  .toast.on{opacity:1}
 </style>
 </head>
 <body>
@@ -635,8 +644,32 @@
     });
   }
 
+  let toastTimer = null;
+  function toast(msg, ms){
+    let el = document.getElementById('toastBar');
+    if(!el){ el = document.createElement('div'); el.id = 'toastBar'; el.className = 'toast'; document.body.appendChild(el); }
+    el.textContent = msg;
+    el.classList.add('on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(()=>{ el.classList.remove('on'); }, ms || 2200);
+  }
+
+  /* 选项点击兜底：文档级委托。即便某张卡片没绑上 onclick（渲染差异、重绘等），点选项也不会“没反应” */
+  Q.addEventListener('click', function(e){
+    const el = e.target && e.target.closest ? e.target.closest('.opt') : null;
+    if(!el || !Q.contains(el) || !paper) return;
+    const card = el.closest('.q');
+    if(!card) return;
+    const qq = paper.questions[+card.dataset.idx];
+    if(!qq || qq.type !== 'choice' || !qq.options) return;
+    pickOption(qq, el.dataset.k);
+  }, false);
+
   function pickOption(q, k){
-    if(exam.locked) return;
+    if(exam.locked){ toast('已交卷，作答已锁定；点右上角「退出模拟」可重新开始'); return; }
+    const now = Date.now();
+    if(q.__pickAt && now - q.__pickAt < 60 && q.__pickK === k) return;
+    q.__pickAt = now; q.__pickK = k;
     setPick(q.no, k);
     refreshOpts(qfBody, q);
     const card = Q.querySelector('.q[data-no="' + q.no + '"]');
@@ -1061,12 +1094,13 @@
 
   function shuffleArr(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); const t=a[i]; a[i]=a[j]; a[j]=t; } return a; }
 
-  function loadSubjectPool(subj, done){
+  function loadSubjectPool(subj, done, prog){
     const ids = META.papers.filter(p=>p.subject===subj).map(p=>p.id);
     let i=0;
     (function next(){
       if(i>=ids.length){ done(); return; }
       const id=ids[i++];
+      if(prog) prog(i, ids.length);
       if(PAPERS[id]){ next(); return; }
       const s=document.createElement('script');
       s.src='papers/'+id+'.js?v=20261124';
@@ -1110,6 +1144,9 @@
       currentId=paper.id; window.__currentPaperId=paper.id;
       renderPaper();
       startExamTick();
+    }, (i, n)=>{
+      const el = Q.querySelector('.loading');
+      if(el) el.textContent = '正在载入题库并随机抽题… ' + i + ' / ' + n + ' 套（首次较慢，请稍候）';
     });
   }
 
@@ -1262,7 +1299,7 @@
     const want = new URLSearchParams(location.search).get('paper');
     if(!want) return;
     const meta = (META.papers || []).find(p=>p.id === want);
-    if(!meta) return;
+    if(!meta){ toast('没有找到试卷「' + want + '」，已载入默认卷', 3200); return; }
     subject = meta.subject; category = meta.category;
     document.querySelectorAll('#subjTabs button').forEach(x=>x.classList.toggle('on', x.dataset.subj === subject));
     document.querySelectorAll('#catTabs button').forEach(x=>x.classList.toggle('on', x.dataset.cat === category));
