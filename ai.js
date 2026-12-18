@@ -5,21 +5,36 @@
   'use strict';
   var LSKEY = 'sb:ai';
   var PRESETS = {
-    agnes:    { label:'Agnes AI（能看图）', base:'https://apihub.agnes-ai.com/v1', model:'agnes-2.5-flash', vision:true,
-                tip:'platform.agnes-ai.com 创建 API Key，粘贴 sk- 开头的整串（不要加 Bearer）。' },
-    deepseek: { label:'DeepSeek（文本）', base:'https://api.deepseek.com/v1', model:'deepseek-chat', vision:false,
-                tip:'platform.deepseek.com 注册后创建 API Key，有免费额度。' },
+    deepseek: { label:'DeepSeek（推荐 · 文本）', base:'https://api.deepseek.com/v1', model:'deepseek-chat', vision:false,
+                tip:'platform.deepseek.com 注册后创建 API Key，新号有免费额度。国内直连、支持网页调用。' },
+    silicon:  { label:'硅基流动 SiliconFlow（有免费模型）', base:'https://api.siliconflow.cn/v1', model:'Qwen/Qwen2.5-7B-Instruct', vision:false,
+                tip:'cloud.siliconflow.cn 注册送额度，模型名可改成 Qwen/Qwen2.5-72B-Instruct 或 deepseek-ai/DeepSeek-V3 等。' },
     qwen:     { label:'通义千问 VL（能看图）', base:'https://dashscope.aliyuncs.com/compatible-mode/v1', model:'qwen-vl-max', vision:true,
                 tip:'阿里云百炼控制台开通后创建 API Key，可让模型直接看题干公式图。' },
     openai:   { label:'OpenAI', base:'https://api.openai.com/v1', model:'gpt-4o-mini', vision:true,
-                tip:'platform.openai.com 创建 Key，需自备额度。' },
-    custom:   { label:'自建 / 中转', base:'', model:'', vision:true, tip:'填任何 OpenAI 兼容的 /v1 地址。' }
+                tip:'platform.openai.com 创建 Key，需自备额度；国内网络通常直连不通。' },
+    agnes:    { label:'Agnes AI（⚠ 服务已停机）', base:'https://apihub.agnes-ai.com/v1', model:'agnes-2.5-flash', vision:true,
+                tip:'该中转站域名已无法访问（2026-12 起持续超时），换 Key 也无效，请改用 DeepSeek 或硅基流动。' },
+    custom:   { label:'自建 / 中转', base:'', model:'', vision:true, tip:'填任何 OpenAI 兼容的 /v1 地址，需该服务允许浏览器直连（CORS）。' }
   };
+  var DEAD_BASES = ['agnes-ai.com'];
 
   var state = { q:null, ctx:null, history:[], busy:false, panel:null, quote:null, quoteBar:null };
 
   function cfg(){
-    try{ return JSON.parse(localStorage.getItem(LSKEY) || '{}'); }catch(e){ return {}; }
+    var c = {};
+    try{ c = JSON.parse(localStorage.getItem(LSKEY) || '{}') || {}; }catch(e){ c = {}; }
+    // 老配置自愈：base 指向已停机的中转站时，自动迁移到默认服务商（Key 不通用，需重填）
+    var b = String(c.base || '');
+    for(var i=0;i<DEAD_BASES.length;i++){
+      if(b.indexOf(DEAD_BASES[i]) >= 0){
+        c = { preset:'deepseek', base:PRESETS.deepseek.base, model:PRESETS.deepseek.model,
+              key:'', vision:false, _migrated:true };
+        try{ localStorage.setItem(LSKEY, JSON.stringify(c)); }catch(e){}
+        break;
+      }
+    }
+    return c;
   }
   function saveCfg(o){
     try{ localStorage.setItem(LSKEY, JSON.stringify(o)); }catch(e){}
@@ -274,9 +289,11 @@
       <div class="hint" id="aiqTip"></div>\
       <div class="hint">Key 只保存在本机浏览器（localStorage），直连服务商，不经过本站服务器。公共电脑用完请清空。</div>\
       <div class="row">\
+        <button class="aiq-btn" id="aiqTest">测试连接</button>\
         <button class="aiq-btn" id="aiqSetCancel">取消</button>\
         <button class="aiq-btn" id="aiqSetSave" style="background:#0f766e;color:#fff;border-color:#0f766e">保存</button>\
-      </div>';
+      </div>\
+      <div class="hint" id="aiqTestOut"></div>';
     p.appendChild(setWin);
 
     var sel = setWin.querySelector('#aiqPreset');
@@ -298,12 +315,46 @@
     p.querySelector('#aiqHistClear').onclick = function(){ clearHist(); };
     p.querySelector('#aiqCfg').onclick = function(){
       var c = cfg();
-      sel.value = c.preset || 'agnes';
+      sel.value = c.preset || 'deepseek';
       setWin.querySelector('#aiqBase').value = c.base || PRESETS[sel.value].base;
       setWin.querySelector('#aiqModel').value = c.model || PRESETS[sel.value].model;
       setWin.querySelector('#aiqKey').value = c.key || '';
       setWin.querySelector('#aiqTip').textContent = PRESETS[sel.value].tip || '';
+      var out = setWin.querySelector('#aiqTestOut');
+      out.textContent = c._migrated ? '原服务商（Agnes 中转）已停机，已自动切到 DeepSeek，请重新填一个 DeepSeek 的 Key。' : '';
       setWin.style.display = 'block';
+    };
+    setWin.querySelector('#aiqTest').onclick = function(){
+      var out = setWin.querySelector('#aiqTestOut');
+      var base = setWin.querySelector('#aiqBase').value.trim().replace(/\/+$/, '');
+      var key  = setWin.querySelector('#aiqKey').value.trim();
+      var model = setWin.querySelector('#aiqModel').value.trim();
+      if(!base){ out.textContent = '先填 Base URL。'; return; }
+      if(!key){ out.textContent = '先填 API Key。'; return; }
+      out.textContent = '正在测试 ' + base + ' …';
+      var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      var to = setTimeout(function(){ if(ctl) ctl.abort(); }, 12000);
+      fetch(base + '/models', { method:'GET', headers:{ 'Authorization':'Bearer ' + key }, signal: ctl ? ctl.signal : undefined })
+        .then(function(r){ clearTimeout(to); return r.text().then(function(t){ return { s:r.status, t:t }; }); })
+        .then(function(x){
+          if(x.s === 200){
+            var n = 0;
+            try{ var j = JSON.parse(x.t); n = (j.data || []).length; }catch(e){}
+            out.textContent = '✓ 连接正常，Key 有效（该地址可见 ' + n + ' 个模型）。当前模型名：' + (model || '（未填）');
+          } else if(x.s === 401 || x.s === 403){
+            out.textContent = '地址能通，但 Key 被拒绝（HTTP ' + x.s + '）。请确认 Key 属于这家服务商、且没多复制空格。';
+          } else if(x.s === 404){
+            out.textContent = 'HTTP 404：Base URL 写错了，应以 /v1 结尾、不要带 /chat/completions。';
+          } else {
+            out.textContent = '服务返回 HTTP ' + x.s + '：' + String(x.t).slice(0, 140);
+          }
+        })
+        .catch(function(e){
+          clearTimeout(to);
+          out.textContent = (e && String(e).indexOf('Abort') >= 0)
+            ? '✗ 12 秒无响应：这个地址连不上（域名失效或被网络拦住）。换一家服务商，换 Key 没用。'
+            : '✗ 请求发不出去：' + (e && e.message || e) + '。多半是该服务不允许网页直连（CORS），或地址填错。';
+        });
     };
     setWin.querySelector('#aiqSetCancel').onclick = function(){ setWin.style.display = 'none'; };
     setWin.querySelector('#aiqSetSave').onclick = function(){
@@ -788,8 +839,16 @@
             '这是服务商限流，不是你的 Key 或模型名写错。可稍后再试、换一个「服务商」（如 DeepSeek 直连），或关闭多余的浏览器标签页减少并发。</span>';
           return;
         }
-        live.innerHTML = '<span class="aiq-err">请求失败：' + escHtml(err.message || String(err)) +
-          '<br>检查 Base URL / Key / 模型名是否正确，或该服务是否支持浏览器直连（部分服务需要 CORS 白名单）。</span>';
+        // 网络层失败（连不出去）：绝大多数是服务商域名失效 / 被拦，而不是 Key 写错
+        var m = String((err && err.message) || err || '');
+        if(/Failed to fetch|Load failed|NetworkError|net::|ERR_/i.test(m)){
+          live.innerHTML = '<span class="aiq-err">连不上服务商：' + escHtml(m) + '<br>' +
+            '这个地址在浏览器里根本请求不出去（域名失效、被网络拦截，或不允许网页直连）。<b>换 Key 也没用</b>，请点右上「设置」换一家服务商并点「测试连接」。' +
+            '<br>当前用到：' + escHtml((c.base || '') + '　模型：' + (c.model || '') ) + '</span>';
+          return;
+        }
+        live.innerHTML = '<span class="aiq-err">请求失败：' + escHtml(m) +
+          '<br>点右上「设置」→「测试连接」可以直接判断是地址不通、Key 无效还是模型名写错。</span>';
       });
     }
     go();
