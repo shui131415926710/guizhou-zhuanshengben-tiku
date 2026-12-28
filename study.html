@@ -106,7 +106,7 @@
   .ans-row .lb{flex:0 0 auto;font-size:11.5px;color:#0d7a71;background:var(--accent-soft);padding:2px 8px;border-radius:20px;font-weight:600}
   .ans-row .val{flex:1;min-width:0;overflow-wrap:anywhere}
   .ans-row .val p{margin:0}
-  .ana{font-size:13px;color:var(--ink-2);background:#fafbfc;border-radius:8px;padding:8px 11px;margin-top:7px;overflow-wrap:anywhere}
+  .ana{font-size:13px;color:var(--ink-2);background:#fafbfc;border-radius:8px;padding:8px 11px;margin-top:7px;overflow-wrap:anywhere;white-space:pre-line}
   .share{font-size:11.5px;color:var(--ink-3);margin-top:7px}
 
   /* ===== 草稿纸 ===== */
@@ -197,6 +197,13 @@
   .ans-open .opt.sel .k{background:#3b62a8;border-color:#3b62a8;color:#fff}
   .ropt.sel{background:#e9f1ff;border-color:#3b62a8;color:#1f3f74;font-weight:600}
   .toast{position:fixed;left:50%;bottom:36px;transform:translateX(-50%);background:rgba(20,32,48,.93);color:#fff;padding:9px 16px;border-radius:24px;font-size:13px;line-height:1.5;z-index:9999;opacity:0;transition:opacity .18s;pointer-events:none;max-width:min(76vw,520px);text-align:center}
+  .toast.on{opacity:1}
+  /* ---------- 回到顶部（避让右下角 AI 悬浮按钮） ---------- */
+  .totop{position:fixed;right:27px;bottom:96px;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:#fff;color:#5b6b7c;font-size:18px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 6px 18px rgba(16,34,56,.14);opacity:0;visibility:hidden;transform:translateY(10px);transition:opacity .2s,transform .2s,visibility .2s,background .15s;z-index:54}
+  .totop.show{opacity:1;visibility:visible;transform:none}
+  .totop:hover{background:#0d7a71;border-color:#0d7a71;color:#fff}
+  .totop:active{transform:scale(.94)}
+  @media (max-width:640px){ .totop{right:18px;bottom:92px;width:40px;height:40px;font-size:16px} }
   .toast.on{opacity:1}
 </style>
 </head>
@@ -318,6 +325,8 @@
     <aside class="rd-side" id="rdSide"></aside>
   </div>
 </div>
+
+<button id="toTop" class="totop" type="button" title="回到顶部" aria-label="回到顶部">↑</button>
 
 <script src="data-meta.js"></script>
 <script>
@@ -1336,6 +1345,34 @@
   })();
 
   openPaper(pickDefault());
+
+  /* ---------- 一键回到顶部 ---------- */
+  (function(){
+    const btn = document.getElementById('toTop');
+    if(!btn) return;
+    let ticking = false;
+    function sync(){
+      const y = window.pageYOffset || document.documentElement.scrollTop || 0;
+      btn.classList.toggle('show', y > 480);
+      ticking = false;
+    }
+    window.addEventListener('scroll', ()=>{ if(!ticking){ ticking = true; requestAnimationFrame(sync); } }, {passive:true});
+    window.addEventListener('resize', sync, {passive:true});
+    btn.addEventListener('click', ()=>{
+      const start = window.pageYOffset || document.documentElement.scrollTop || 0;
+      const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      // 距离过长时直接跳转（平滑滚动走几万像素要好几秒，反而耽误检查）
+      if(reduce || start > 2200){ window.scrollTo(0,0); return; }
+      try{ window.scrollTo({top:0, behavior:'smooth'}); }
+      catch(e){ window.scrollTo(0,0); return; }
+      // 兜底：若平滑滚动未生效（位置几乎没变），直接跳到顶部
+      setTimeout(()=>{
+        const now = window.pageYOffset || 0;
+        if(now > 0 && now >= start - 4) window.scrollTo(0,0);
+      }, 700);
+    });
+    sync();
+  })();
 })();
 </script>
 <script src="ai.js?v=20261218"></script>
