@@ -181,6 +181,12 @@
 
   footer{max-width:1180px;margin:0 auto;padding:0 20px 40px;font-size:12px;color:var(--ink-3);line-height:1.8}
   .disclaimer{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);font-size:11px;opacity:.85}
+  /* 回到顶部（避让右下角 AI 悬浮按钮） */
+  .totop{position:fixed;right:27px;bottom:96px;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:#fff;color:#5b6b7c;font-size:18px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 6px 18px rgba(16,34,56,.14);opacity:0;visibility:hidden;transform:translateY(10px);transition:opacity .2s,transform .2s,visibility .2s,background .15s;z-index:54}
+  .totop.show{opacity:1;visibility:visible;transform:none}
+  .totop:hover{background:#0d7a71;border-color:#0d7a71;color:#fff}
+  .totop:active{transform:scale(.94)}
+  @media (max-width:640px){ .totop{right:18px;bottom:92px;width:40px;height:40px;font-size:16px} }
 </style>
 </head>
 <body>
@@ -526,6 +532,27 @@
       setTimeout(()=>d.remove(), 7000);
     }
   }, 700);
+})();
+</script>
+<button id="toTop" class="totop" type="button" title="回到顶部" aria-label="回到顶部">↑</button>
+<script>
+(function(){
+  const btn = document.getElementById('toTop');
+  if(!btn) return;
+  let ticking = false;
+  function sync(){
+    const y = window.pageYOffset || document.documentElement.scrollTop || 0;
+    btn.classList.toggle('show', y > 480);
+    ticking = false;
+  }
+  window.addEventListener('scroll', ()=>{ if(!ticking){ ticking = true; requestAnimationFrame(sync); } }, {passive:true});
+  window.addEventListener('resize', sync, {passive:true});
+  btn.addEventListener('click', ()=>{
+    const start = window.pageYOffset || document.documentElement.scrollTop || 0;
+    if(start > 2200){ window.scrollTo(0,0); return; }
+    try{ window.scrollTo({top:0, behavior:'smooth'}); }catch(e){ window.scrollTo(0,0); }
+  });
+  sync();
 })();
 </script>
 <script src="ai.js?v=20261218"></script>
